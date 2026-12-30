@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.clipsaic.dev" path="/org/gnome/shell/extensions/clipsaic/dev/">
+    <key name="toggle-clipsaic" type="as">
+      <default>['&lt;Super&gt;&lt;Shift&gt;v']</default>
+      <summary>Open or close the Clipsaic panel</summary>
+    </key>
+    <key name="history-limit" type="u">
+      <range min="1" max="1000"/>
+      <default>100</default>
+      <summary>Maximum number of unpinned clipboard items</summary>
+    </key>
+    <key name="persist-history" type="b">
+      <default>true</default>
+      <summary>Save history locally between sessions</summary>
+      <description>Turning this off removes the saved snapshot and retains current history only in memory.</description>
+    </key>
+    <key name="recording-paused" type="b">
+      <default>false</default>
+      <summary>Pause new clipboard capture</summary>
+    </key>
+    <key name="ignore-suspected-secrets" type="b">
+      <default>true</default>
+      <summary>Ignore a conservative set of recognizable secret formats</summary>
+      <description>This cannot detect every secret and can produce false positives.</description>
+    </key>
+    <key name="test-interface-enabled" type="b">
+      <default>false</default>
+      <summary>Export synthetic-fixture diagnostics for isolated integration tests</summary>
+    </key>
+  </schema>
+</schemalist>
