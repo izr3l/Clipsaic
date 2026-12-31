@@ -11,6 +11,8 @@ export const FIXTURES = Object.freeze([
     {id: 'secret', content: 'Authorization: Bearer SYNTHETIC_FIXTURE_NOT_A_REAL_TOKEN_0123456789'},
     {id: 'empty', content: '\n  \t'},
     {id: 'long', content: 'A long synthetic note for the masonry preview.\n'.repeat(24) + 'Hidden search needle beyond the card preview.'},
+    {id: 'terminal', content: 'Clipsaic Phase 3 terminal fixture\n  meaningful spaces\nsecond line'},
+    {id: 'terminal-lf', content: 'Clipsaic Phase 3 terminal fixture\n  meaningful spaces\nsecond line\n'},
 ]);
 
 export {SENSITIVE_MIME, MAX_CAPTURE_BYTES, chooseTextMime} from './privacy.js';

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 RC1 — Phase 3
+
+- Cancel in-flight clipboard reads synchronously at the locked session-mode boundary, guard asynchronous completion independently, and close the overlay immediately. Unlock never backfills.
+- Add shared hover/focus action hints and an original symbolic masonry indicator icon.
+- Extract diagnostics, synthetic fixtures, virtual input and screenshots into a private test adapter excluded from the installable ZIP. Add a pristine-package smoke test and archive validation.
+- Add private native reliability, Firefox and native VTE/PTY copy/paste, two-monitor/scaling-capability and whole-compositor profiling checks. See the Phase 3 record for observed results and remaining desktop checks.
+- Retain the provisional upgrade namespace, GPL-3.0-or-later, existing history/storage format and restore-then-paste workflow. This is a local release candidate; no public release has been published.
+
 ## Unreleased — Phase 2
 
 - Added a floating masonry/list overlay with independently measured card heights, separate Pinned/Recent sections, full-content search, and full-text preview.

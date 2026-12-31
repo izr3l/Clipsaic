@@ -2,7 +2,7 @@
 
 Everything you've copied, in one place.
 
-Clipsaic is a local-first GNOME clipboard manager. **Phase 2 adds a floating masonry overlay, full-content search, keyboard navigation, and native preferences** to the tested text/URL history engine. Cards have independently measured heights rather than uniform rows. A traditional list view is also available. See the [product handoff](Clipsaic_Codex_Handoff.md) and [Phase 2 notes](docs/phase-2.md).
+Clipsaic is a local-first GNOME clipboard manager. **1.0.0 RC1** provides text/URL history, a floating masonry overlay, full-content search, keyboard navigation, and native preferences. Cards have independently measured heights rather than uniform rows. A traditional list view is also available. See the [product handoff](Clipsaic_Codex_Handoff.md) and [Phase 3 verification and release notes](docs/phase-3.md).
 
 The license is [GPL-3.0-or-later](LICENSE). The provisional UUID remains `clipsaic-phase0@local.invalid` for upgrades of the development installation; it is not the final public namespace.
 
@@ -43,15 +43,18 @@ Native Libadwaita pages cover General, Appearance, Shortcuts, and Privacy & Stor
 
 The default width is **520 logical pixels**, configurable from **320 to 1040**. Narrow panels use one column; wider panels add columns while preserving readable card widths. Width and view choices persist. Drag resizing is not implemented; the width preference is the initial sizing control. Native light/dark surfaces and focus styles are used, and the opening fade respects reduced-motion settings.
 
+Icon actions show their fixed action names on hover or keyboard focus. The optional top-bar indicator uses an original masonry icon and switches to a pause symbol when recording is paused.
+
 ## Build, install, and upgrade
 
 The confirmed target is **Fedora 45, GNOME Shell/Mutter 51.2, GJS 1.90.2, GNOME Wayland**. Metadata targets Shell 51 only. Other Shell versions, X11, and other desktops have not been tested.
 
-There are no downloaded runtime dependencies. Packaging uses Bash, `gnome-extensions`, `glib-compile-schemas`, and `zip`. Checks use Node.js, GJS, and Python 3; isolated desktop integration also uses GTK3/GTK4, Libadwaita, and GNOME Shell.
+There are no downloaded runtime dependencies. Packaging uses Bash, `gnome-extensions`, `glib-compile-schemas`, and `zip`. Checks use Node.js, GJS, and Python 3; isolated desktop integration also uses GTK3/GTK4, Libadwaita, and GNOME Shell. Phase 3 native application tests use installed Firefox, Python PyGObject and GTK4 VTE. Their profiles and input are temporary and synthetic. Installed Ptyxis is listed for a later desktop pass because its child launcher requires the real user systemd manager.
 
 ```sh
 ./scripts/check.sh
 ./scripts/package.sh
+python3 scripts/check-package.py
 ```
 
 The package is `dist/clipsaic-phase0@local.invalid.shell-extension.zip`. First installs use `./scripts/install.sh`. Upgrade an existing development installation with:
@@ -83,17 +86,18 @@ Deletion does not clear the system clipboard or another application's memory. It
 
 ## Verification and removal
 
-**Static checks and the complete engine/UI integration suite pass** in a real isolated GNOME Wayland session. Coverage includes measured independent masonry heights, full-content search, native keyboard actions and context menus, full previews, responsive widths, preferences bindings, restart persistence, and storage recovery. The private Shell log has no Clipsaic runtime exception stacks. See [the verification record](docs/phase-2.md#verification-record).
+**Static checks and the complete Phase 3 suite pass** in a real isolated GNOME Wayland session. Coverage includes the history/UI and preferences suites, restart/recovery, late-read cancellation at pause/disable/locked-mode boundaries, native Firefox and VTE/PTY copy/paste, and two virtual monitors with mixed 1×/2× scaling. A separate pristine-ZIP smoke test passes with no app diagnostic endpoint or runtime exception stacks. See [the verification and performance record](docs/phase-3.md).
 
 These [light](docs/screenshots/phase-2-light.png) and [dark](docs/screenshots/phase-2-dark.png) screenshots show the actual implementation using synthetic fixtures in the private compositor.
 
-Run the isolated synthetic-data harness with:
+Run the full isolated synthetic-data harness and pristine-package check with:
 
 ```sh
-./scripts/test-integration.sh
+./scripts/test-integration.sh --phase3
+./scripts/test-integration.sh --release-smoke
 ```
 
-Physical keyboard delivery, real IME behavior, browser/terminal workflows, screen locking, HiDPI, multiple monitors, and performance still need the Phase 3 desktop checks. No compatibility or performance claim is made for untested setups.
+Physical keyboard and IME behavior, actual screen-lock authentication, installed Ptyxis, physical/fractional-scale displays, high contrast/large text, and a longer memory observation remain on the desktop checklist. The 100-item profile observed a 477 ms median warm open including fade/test overhead and growth in whole-Shell RSS; it does not isolate extension resource cost. See [the scope and remaining checks](docs/phase-3.md#remaining-desktop-pass). No compatibility or performance claim is made for untested setups.
 
 To stop recording before removal, pause or disable the extension. If saved history should also be removed, use **Clear all** first; uninstalling alone leaves user data intact.
 

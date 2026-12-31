@@ -38,6 +38,7 @@ export class HistoryOverlay {
         this._resultIds = [];
         this._selectedId = null;
         this._query = '';
+        this._tooltipButtons = new WeakSet();
         this._info = {counts: {pinned: 0, recent: 0}, paused: false, status: ''};
         this._actor = new St.Widget({style_class: 'popup-menu', reactive: true,
             layout_manager: new Clutter.FixedLayout(), visible: false});
@@ -52,6 +53,11 @@ export class HistoryOverlay {
         this._actor.add_child(this._panel);
         this._buildHeader();
         this._buildBrowse();
+        this._tooltip = new St.Label({style_class: 'dash-label clipsaic-tooltip',
+            reactive: false, visible: false});
+        this._tooltip.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+        this._actor.add_child(this._tooltip);
+        this._tooltipScrollSignal = this._scroll.vadjustment.connect('notify::value', () => this._hideTooltip());
         this._keyController = new Clutter.KeyController();
         this._keyController.connect('key-press', () => this._onKey());
         this._actor.add_action_full('clipsaic-keyboard', Clutter.EventPhase.CAPTURE, this._keyController);
@@ -69,6 +75,84 @@ export class HistoryOverlay {
     get isOpen() { return this._isOpen; }
 
     _mode() { return this._settings.get_string('layout-mode'); }
+
+    _watchTooltip(button) {
+        if (this._tooltipButtons.has(button))
+            return;
+        this._tooltipButtons.add(button);
+        const update = actor => {
+            if (actor.hover || actor.has_key_focus())
+                this._queueTooltip(actor);
+            else if (this._tooltipButton === actor)
+                this._hideTooltip();
+        };
+        button.connect('notify::hover', update);
+        button.connect('key-focus-in', update);
+        button.connect('key-focus-out', update);
+        button.connect('notify::mapped', actor => {
+            if (!actor.mapped && this._tooltipButton === actor)
+                this._hideTooltip();
+        });
+        button.connect('notify::accessible-name', actor => {
+            if (this._tooltipButton === actor && this._tooltip?.visible)
+                this._showTooltip(actor);
+        });
+        button.connect('destroy', actor => {
+            if (this._tooltipButton === actor)
+                this._hideTooltip();
+        });
+    }
+
+    _queueTooltip(button) {
+        this._hideTooltip();
+        if (!this._isOpen || !button.mapped)
+            return;
+        this._tooltipButton = button;
+        this._tooltipId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
+            this._tooltipId = 0;
+            if (this._isOpen && button.mapped && (button.hover || button.has_key_focus()))
+                this._showTooltip(button);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _showTooltip(button) {
+        const text = button.accessible_name;
+        const [x, y] = button.get_transformed_position();
+        const [width, height] = button.get_transformed_size();
+        if (!text || !this._tooltip || ![x, y, width, height].every(Number.isFinite))
+            return;
+        const index = Main.layoutManager.monitors.findIndex(monitor => x + width / 2 >= monitor.x &&
+            y + height / 2 >= monitor.y && x + width / 2 < monitor.x + monitor.width &&
+            y + height / 2 < monitor.y + monitor.height);
+        if (index < 0)
+            return;
+        const area = Main.layoutManager.getWorkAreaForMonitor(index);
+        const margin = Math.min(8 * St.ThemeContext.get_for_stage(global.stage).scale_factor,
+            Math.max(0, Math.min(area.width, area.height) / 8));
+        this._tooltip.set_text(text);
+        this._tooltip.set_width(-1);
+        this._tooltip.set_height(-1);
+        const tooltipWidth = Math.min(this._tooltip.get_preferred_width(-1)[1], Math.max(0, area.width - margin * 2));
+        const tooltipHeight = Math.min(this._tooltip.get_preferred_height(tooltipWidth)[1], Math.max(0, area.height - margin * 2));
+        const left = Math.max(area.x + margin, Math.min(area.x + area.width - tooltipWidth - margin,
+            x + (width - tooltipWidth) / 2));
+        const below = y + height + margin;
+        const top = below + tooltipHeight <= area.y + area.height - margin
+            ? below : Math.max(area.y + margin, y - tooltipHeight - margin);
+        this._tooltip.set_size(tooltipWidth, tooltipHeight);
+        this._tooltip.set_position(Math.round(left), Math.round(top));
+        this._tooltip.show();
+    }
+
+    _hideTooltip() {
+        if (this._tooltipId)
+            GLib.Source.remove(this._tooltipId);
+        this._tooltipId = 0;
+        this._tooltipButton = null;
+        this._tooltip?.hide();
+        this._tooltip?.set_text('');
+    }
 
     _syncAppearance() {
         if (Main.getStyleVariant() === 'light')
@@ -90,8 +174,10 @@ export class HistoryOverlay {
         });
         for (const button of [this._pauseButton, this._layoutButton,
             iconButton('emblem-system-symbolic', 'Preferences', () => { this.close(); this._actions.openPreferences(); }),
-            iconButton('window-close-symbolic', 'Close clipboard', () => this.close())])
+            iconButton('window-close-symbolic', 'Close clipboard', () => this.close())]) {
             header.add_child(button);
+            this._watchTooltip(button);
+        }
         this._panel.add_child(header);
     }
 
@@ -104,6 +190,7 @@ export class HistoryOverlay {
         this._entryText = this._entry.clutter_text;
         this._entryText.activatable = false;
         this._clearSearch = iconButton('edit-clear-symbolic', 'Clear search', () => this.setSearch(''));
+        this._watchTooltip(this._clearSearch);
         this._clearSearch.reactive = false;
         this._clearSearch.can_focus = false;
         this._clearSearch.opacity = 90;
@@ -167,6 +254,7 @@ export class HistoryOverlay {
     close() {
         if (!this._isOpen)
             return;
+        this._hideTooltip();
         this._destroyContext();
         this._isOpen = false;
         this._cancelScheduled();
@@ -257,6 +345,7 @@ export class HistoryOverlay {
     _render() {
         if (!this._isOpen || !this._dirty || this._previewOpen)
             return;
+        this._hideTooltip();
         this._destroyContext();
         this._dirty = false;
         const focus = global.stage.get_key_focus();
@@ -307,6 +396,8 @@ export class HistoryOverlay {
                 onContext: id => this._openContext(id),
                 onFocus: id => { this._select(id, false); this._scheduleEnsureVisible(); },
             });
+            for (const button of card._clipsaicActionButtons)
+                this._watchTooltip(button);
             this._cards.set(item.id, card);
             grid.add_child(card);
         }
@@ -379,6 +470,7 @@ export class HistoryOverlay {
         const item = this._actions.getItems().find(record => record.id === id);
         if (!this._isOpen || this._previewOpen || !card || !item)
             return;
+        this._hideTooltip();
         this._destroyContext();
         this._select(id, true);
         // Anchor to the non-focusable restore surface. PopupMenu installs a
@@ -444,6 +536,7 @@ export class HistoryOverlay {
         const item = this._actions.getItems().find(record => record.id === id);
         if (!item || !this._isOpen)
             return;
+        this._hideTooltip();
         this._destroyContext();
         this._closePreview(false);
         this._previewOpen = true;
@@ -667,6 +760,8 @@ export class HistoryOverlay {
             previewVisible: Boolean(this._preview?.mapped),
             previewLength: this._previewLabel?.text.length ?? 0,
             contextOpen: Boolean(this._contextMenu?.isOpen),
+            confirmationOpen: Boolean(this._clearDialog?.visible),
+            tooltipVisible: Boolean(this._tooltip?.visible),
             resultIDs: [...this._resultIds],
             cardRects: this._cardRects(),
             searchFocused: focus === this._entryText,
@@ -698,7 +793,7 @@ export class HistoryOverlay {
     }
 
     _cancelScheduled() {
-        for (const key of ['_renderId', '_scrollId', '_contextDestroyId', '_contextActionId']) {
+        for (const key of ['_renderId', '_scrollId', '_contextDestroyId', '_contextActionId', '_tooltipId']) {
             if (this[key])
                 GLib.Source.remove(this[key]);
             this[key] = 0;
@@ -714,7 +809,10 @@ export class HistoryOverlay {
         Main.layoutManager.disconnect(this._monitorSignal);
         this._themeContext.disconnect(this._scaleSignal);
         this._themeContext.disconnect(this._appearanceSignal);
+        this._scroll.vadjustment.disconnect(this._tooltipScrollSignal);
         global.focus_manager.remove_group(this._panel);
+        this._tooltip?.destroy();
+        this._tooltip = null;
         this._actor.destroy();
         this._cards.clear();
         this._contextManager = null;

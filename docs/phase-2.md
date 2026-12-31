@@ -1,5 +1,7 @@
 # Phase 2: clipboard overlay and preferences
 
+This is the Phase 2 implementation record. See [Phase 3](phase-3.md) for the current candidate, extracted test harness, desktop checks and measured performance.
+
 ## Scope and target
 
 Phase 2 replaces the interim Phase 1 menu with a floating clipboard overlay. It adds independently sized masonry cards, list view, full-content search, card actions and context menus, full-content preview, keyboard navigation, focus restoration, an optional indicator, and native preferences. The existing history engine and storage rules remain separate from the UI.

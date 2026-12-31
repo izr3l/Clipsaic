@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Clipsaic Phase 3 browser fixture</title>
+<style>
+  body { font: 18px system-ui; margin: 32px; }
+  textarea { width: 90%; min-height: 140px; font: 16px monospace; }
+</style>
+<h1>Synthetic clipboard test</h1>
+<p>Use only in the isolated Phase 3 runner. Copy with normal Ctrl+C, then paste the built-in URL fixture with Ctrl+V.</p>
+<textarea id="fixture" autofocus spellcheck="false">Clipsaic Phase 0 fixture: plain text</textarea>
+<p id="result" role="status">Ready</p>
+<script>
+  'use strict';
+  const field = document.getElementById('fixture');
+  addEventListener('load', () => { field.focus(); field.select(); });
+  field.addEventListener('input', () => {
+    const passed = field.value === 'https://example.invalid/clipsaic-phase-0';
+    document.title = passed ? 'Clipsaic Phase 3 browser PASS' : 'Clipsaic Phase 3 browser fixture';
+    document.getElementById('result').textContent = passed ? 'PASS synthetic paste comparison' : 'Ready';
+  });
+</script>
+</html>

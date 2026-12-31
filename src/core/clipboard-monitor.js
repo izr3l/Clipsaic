@@ -23,6 +23,10 @@ export class ClipboardMonitor {
         };
         this._signalId = this._selection.connect('owner-changed',
             (_selection, type, source) => this._ownerChanged(type, source));
+        // Extension-manager mode changes can wait behind other extensions.
+        // Stop reads synchronously at the lock boundary rather than waiting
+        // for the user-only extension lifecycle to call disable().
+        this._sessionSignalId = Main.sessionMode.connect('updated', () => this._sessionUpdated());
         // No initial read: enable/unlock/resume must not backfill the clipboard.
     }
 
@@ -38,7 +42,11 @@ export class ClipboardMonitor {
     }
 
     destroy() {
+        if (!this._alive)
+            return;
         this._alive = false;
+        Main.sessionMode.disconnect(this._sessionSignalId);
+        this._sessionSignalId = 0;
         this._selection.disconnect(this._signalId);
         this._cancelRead();
         this._onChange = null;
@@ -50,6 +58,20 @@ export class ClipboardMonitor {
         this._generation++;
         this._cancellable?.cancel();
         this._cancellable = null;
+    }
+
+    _sessionUpdated() {
+        if (!this._alive)
+            return;
+        if (Main.sessionMode.isLocked) {
+            this._cancelRead();
+            this.state = 'Recording suspended while locked';
+        } else {
+            // Unlocking changes only the fixed status. It must never request
+            // content copied during the locked interval or change pause mode.
+            this.state = this.paused ? 'Recording paused' : 'Waiting for a new copy';
+        }
+        this._onChange();
     }
 
     _ownerChanged(type, source) {
@@ -105,7 +127,8 @@ export class ClipboardMonitor {
         const generation = this._generation;
         const cancellable = new Gio.Cancellable();
         this._cancellable = cancellable;
-        const current = () => this._alive && !this.paused && generation === this._generation;
+        const current = () => this._alive && !this.paused && !Main.sessionMode.isLocked &&
+            generation === this._generation;
         let stream = null;
         let timedOut = false;
         let timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
