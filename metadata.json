@@ -1,9 +1,9 @@
 {
   "uuid": "clipsaic-phase0@local.invalid",
-  "name": "Clipsaic — Phase 1",
-  "description": "Local text and URL clipboard history engine with pinning, pause, and private persistence. Interim native panel; masonry UI follows in Phase 2.",
+  "name": "Clipsaic",
+  "description": "Native text and URL clipboard history with masonry cards, search, keyboard navigation, and private local storage.",
   "shell-version": ["51"],
-  "version": 2,
-  "version-name": "0.1.0 Phase1",
+  "version": 3,
+  "version-name": "0.2.0 Phase2",
   "settings-schema": "org.gnome.shell.extensions.clipsaic.dev"
 }

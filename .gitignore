@@ -1,4 +1,6 @@
 /dist/
 /schemas/gschemas.compiled
 /node_modules/
+__pycache__/
+*.py[cod]
 *.log

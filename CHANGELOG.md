@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Phase 2
+
+- Added a floating masonry/list overlay with independently measured card heights, separate Pinned/Recent sections, full-content search, and full-text preview.
+- Added card action controls, a native right-click/keyboard context menu, spatial keyboard navigation, accessible action traversal, and focus restoration.
+- Added saved view/width preferences, optional top-bar indicator, native GTK4/Libadwaita preferences, and shortcut capture with reserved Super+V and known GNOME conflict checks.
+- Added native light/dark styling and reduced-motion-aware opening animation. Width preferences provide sizing; drag resizing is not implemented.
+- Passed layout/search/navigation tests, native preference-binding checks, and the complete isolated GNOME Wayland engine/UI suite. Verified unequal card heights, search, context menus, keyboard actions, responsive widths, and actual light/dark screenshots.
+- Kept the existing private local history engine, storage recovery rules, provisional upgrade namespace, and GPL-3.0-or-later license. No public release has been published.
+
 ## Unreleased — Phase 1
 
 - Added real plain-text/URL capture and a bounded pure history engine with stable IDs, timestamps, exact-content deduplication, configurable recent retention, and five independent pins.

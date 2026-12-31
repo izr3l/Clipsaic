@@ -10,6 +10,7 @@ export const FIXTURES = Object.freeze([
     {id: 'six', content: 'Synthetic history entry six'},
     {id: 'secret', content: 'Authorization: Bearer SYNTHETIC_FIXTURE_NOT_A_REAL_TOKEN_0123456789'},
     {id: 'empty', content: '\n  \t'},
+    {id: 'long', content: 'A long synthetic note for the masonry preview.\n'.repeat(24) + 'Hidden search needle beyond the card preview.'},
 ]);
 
 export {SENSITIVE_MIME, MAX_CAPTURE_BYTES, chooseTextMime} from './privacy.js';

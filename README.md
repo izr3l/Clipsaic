@@ -2,95 +2,104 @@
 
 Everything you've copied, in one place.
 
-Clipsaic is a local-first GNOME clipboard manager under development. **Phase 1 provides the text/URL history engine**, connected to native clipboard capture and a small native panel. The planned masonry overlay, search, full keyboard navigation, and preferences window arrive in Phase 2. See the [product handoff](Clipsaic_Codex_Handoff.md) and [Phase 1 implementation notes](docs/phase-1.md).
+Clipsaic is a local-first GNOME clipboard manager. **Phase 2 adds a floating masonry overlay, full-content search, keyboard navigation, and native preferences** to the tested text/URL history engine. Cards have independently measured heights rather than uniform rows. A traditional list view is also available. See the [product handoff](Clipsaic_Codex_Handoff.md) and [Phase 2 notes](docs/phase-2.md).
 
-The license is [GPL-3.0-or-later](LICENSE). The provisional UUID remains `clipsaic-phase0@local.invalid` so the installed Phase 0 probe can be upgraded; it is not the final public namespace.
+The license is [GPL-3.0-or-later](LICENSE). The provisional UUID remains `clipsaic-phase0@local.invalid` for upgrades of the development installation; it is not the final public namespace.
 
-## Current behavior
+## Use the clipboard
 
-- Capture new regular-clipboard plain text and URLs automatically, preserving meaningful whitespace. PRIMARY selection is ignored.
-- Keep 100 recent items by default, plus up to 5 pins. Exact content/type duplicates retain their ID; recopying moves recent entries to the top and updates copy time. Pins retain their position.
-- Restore an item to the clipboard, pin/unpin it, or delete it through the panel. Use the receiving application's ordinary Paste action afterward.
-- Clear recent history while keeping pins, or confirm **Clear all, including pinned…** to remove both sections.
-- Pause capture, control saved history, and toggle conservative secret-pattern filtering.
+Open with **Super+Shift+V** or the optional top-bar icon. GNOME's **Super+V** binding is preserved. The overlay opens near the pointer on its monitor, stays inside the usable work area, and puts the search entry in focus.
 
-Open the panel with **Super+Shift+V** or the top-bar clipboard icon. GNOME's **Super+V** binding is preserved. Preview labels are truncated; restoration uses the full original content. There is no automatic paste, URL opening, or network preview.
+- Search full stored text case-insensitively, including text hidden by card truncation and pinned items. Empty searches and no-match results do not change history.
+- Click a card's preview or press Enter on its focused card to restore the full original text to the clipboard. Use the receiving application's ordinary Paste action afterward.
+- Pin/unpin, expand, or delete with the card's separate action buttons or context menu. Right-click, Menu, or Shift+F10 opens the context menu.
+- Keep up to 100 recent items by default, plus five pins. Exact content/type recopies keep their stable ID; Recent moves newest first while pins retain their position.
+- Use **Clear recent** to preserve pins, or confirm **Clear all…** to remove both sections.
+
+| Shortcut | Action |
+| --- | --- |
+| Super+Shift+V | Open or close the overlay |
+| Arrow keys | Move between cards; Down from search enters the results |
+| Enter | Restore the focused item to the clipboard |
+| Ctrl+P | Pin/unpin the focused card |
+| Delete | Delete the focused card |
+| Space | Open the full-content preview |
+| Ctrl+F | Focus search |
+| Menu / Shift+F10 | Open the focused card's context menu |
+| Tab / Shift+Tab | Move between actionable controls |
+| Escape | Close a context menu or preview first, then the overlay |
+
+Search keeps normal text editing; card shortcuts do not delete text or pin items while search is focused. Active IME preedit is guarded, with real input-method checks still part of desktop QA. Full original content is rendered as text, never trusted markup. There is no automatic paste, URL opening, favicon fetch, or network preview.
+
+## Appearance and preferences
+
+Use the preferences button in the header, or run:
+
+```sh
+gnome-extensions prefs clipsaic-phase0@local.invalid
+```
+
+Native Libadwaita pages cover General, Appearance, Shortcuts, and Privacy & Storage. Choose masonry or list, set the preferred width, show/hide the top-bar icon, adjust retention, pause capture, and control local persistence and optional secret filtering. Shortcut capture refuses plain typing, reserved Super+V, and conflicts found in known GNOME keybinding settings. Other extensions may reserve additional shortcuts.
+
+The default width is **520 logical pixels**, configurable from **320 to 1040**. Narrow panels use one column; wider panels add columns while preserving readable card widths. Width and view choices persist. Drag resizing is not implemented; the width preference is the initial sizing control. Native light/dark surfaces and focus styles are used, and the opening fade respects reduced-motion settings.
 
 ## Build, install, and upgrade
 
-The local development target is **Fedora 45, GNOME Shell/Mutter 51.2, GJS 1.90.2, GNOME Wayland**. Metadata targets Shell 51 only. Other Shell versions, X11, and other desktops have not been tested.
+The confirmed target is **Fedora 45, GNOME Shell/Mutter 51.2, GJS 1.90.2, GNOME Wayland**. Metadata targets Shell 51 only. Other Shell versions, X11, and other desktops have not been tested.
 
-The project has no downloaded runtime dependencies. Packaging uses Bash, `gnome-extensions`, `glib-compile-schemas`, and `zip`. Checks use Node.js, GJS, and Python 3; isolated desktop integration also needs GTK3/GTK4 and GNOME Shell.
+There are no downloaded runtime dependencies. Packaging uses Bash, `gnome-extensions`, `glib-compile-schemas`, and `zip`. Checks use Node.js, GJS, and Python 3; isolated desktop integration also uses GTK3/GTK4, Libadwaita, and GNOME Shell.
 
 ```sh
 ./scripts/check.sh
 ./scripts/package.sh
 ```
 
-The package is `dist/clipsaic-phase0@local.invalid.shell-extension.zip`. For a first install, run `./scripts/install.sh`. To upgrade the already installed Phase 0 probe:
+The package is `dist/clipsaic-phase0@local.invalid.shell-extension.zip`. First installs use `./scripts/install.sh`. Upgrade an existing development installation with:
 
 ```sh
 ./scripts/install.sh --replace
 ```
 
-The installer does not restart your desktop or explicitly enable the extension. GNOME caches extension modules, so save your work and log out and back in to load new code. Then enable it if necessary:
+The installer preserves the enabled state and does not restart the desktop. GNOME caches extension modules, so save your work and log out and back in to load new code. Then enable it if needed:
 
 ```sh
 gnome-extensions enable clipsaic-phase0@local.invalid
 gnome-extensions info clipsaic-phase0@local.invalid
 ```
 
-## Settings
-
-Panel switches expose **Pause recording**, **Save history to disk**, and **Ignore recognizable secret formats**. Remaining settings can be changed with GSettings using the installed schema directory:
-
-```sh
-clipsaic_schema_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/clipsaic-phase0@local.invalid/schemas"
-gsettings --schemadir "$clipsaic_schema_dir" list-recursively org.gnome.shell.extensions.clipsaic.dev
-gsettings --schemadir "$clipsaic_schema_dir" set org.gnome.shell.extensions.clipsaic.dev history-limit 200
-```
-
-| Key | Default and effect |
-| --- | --- |
-| `history-limit` | `100`; allowed range 1–1000 unpinned entries. Lowering it evicts the oldest recent entries. |
-| `persist-history` | `true`; setting it to `false` removes the saved snapshot and keeps current history in memory only, until the extension is disabled. |
-| `recording-paused` | `false`; saved across enable/disable and login. Resuming never backfills the current clipboard. |
-| `ignore-suspected-secrets` | `true`; optional filtering of three recognizable format groups, with false positives and missed secrets possible. |
-| `toggle-clipsaic` | `['<Super><Shift>v']`; customizable without changing GNOME's Super+V setting. |
-
-For example, to pause using the same schema directory:
-
-```sh
-gsettings --schemadir "$clipsaic_schema_dir" set org.gnome.shell.extensions.clipsaic.dev recording-paused true
-```
-
 ## Privacy and storage
 
-History is stored as **unencrypted JSON** at `${XDG_DATA_HOME:-$HOME/.local/share}/clipsaic/history.json`. The data directory is 0700 and the file 0600. Writes replace the snapshot atomically without creating backups. Each item is limited to 64 KiB of UTF-8 content; all stored content together is limited to 8 MiB. The serialized file is bounded to 49 MiB to allow worst-case JSON escaping plus metadata.
+Clipboard history is sensitive local data. History is **unencrypted JSON** at `${XDG_DATA_HOME:-$HOME/.local/share}/clipsaic/history.json`, in a 0700 directory with a 0600 data file. Writes replace the snapshot atomically without backups. Bounds remain 64 KiB of UTF-8 content per item, 8 MiB of content overall, and a 49 MiB serialized-file allowance for worst-case JSON escaping and metadata.
 
-Invalid or future-version documents are preserved and block automatic replacement. Valid records from a partially damaged document can be recovered in memory; a history change or configured retention pruning may save the recovered set. Explicit **Clear all** or turning disk persistence off clears the saved file. Storage problems appear as a fixed panel status. See [recovery behavior](docs/phase-1.md#storage-and-recovery).
+Pause stops new reads and never backfills copied content on resume. Turning **Save history to disk** off removes the saved snapshot, retaining current items only until the extension disables. A user-only screen-lock lifecycle may also disable the extension, so session-only items may be lost on lock. Pause itself is saved in GSettings.
 
-Sensitive-marked clipboard offers are skipped before text is read. A separate optional heuristic skips private-key PEM headers, explicit Authorization Bearer token lines, and recognizable GitHub token prefixes. This does not identify every password or secret, and copied examples can be false positives. Changing the heuristic affects new captures, not existing history. Pause is the reliable control when copying sensitive material.
+Supported sensitive-format markers are checked before requesting text. Optional conservative patterns recognize private-key PEM headers, explicit Authorization Bearer lines, and recognizable GitHub token prefixes. They can miss secrets or skip copied examples; changing the filter affects new captures, not existing history. Pause before copying sensitive material.
 
-Shell memory-cache offers are ignored because Mutter can drop sensitivity metadata when reoffering cached text. This also excludes Shell-generated text and Clipsaic's own restorations. The extension cannot control Mutter's clipboard cache or reliably identify the source application. No deliberate network requests, telemetry, content logging, or copied-code execution are implemented.
+Shell memory-cache offers are ignored because Mutter can reoffer text without its original sensitivity marker. This also excludes Shell-generated text and Clipsaic's own restorations. Reliable source-application identity is unavailable. The extension implements no telemetry, deliberate network requests, content logging, or copied-code execution.
 
-Clearing or deleting history does not clear the system clipboard or another application's memory. Removal is logical deletion, not guaranteed forensic erasure from storage, swap, snapshots, or backups. Session-only history is lost when the extension is disabled; GNOME's user-only lock lifecycle can also cause a disable/enable cycle.
+Malformed or future-version files are preserved instead of silently replaced. Valid records can be recovered from a partially damaged file; a later mutation or configured retention pruning can save the recovered set. Explicit **Clear all** or disabling disk persistence clears saved history when removal succeeds. See [storage and recovery details](docs/phase-1.md#storage-and-recovery).
+
+Deletion does not clear the system clipboard or another application's memory. It is logical removal, not guaranteed forensic erasure from storage, swap, snapshots, or backups.
 
 ## Verification and removal
 
-`./scripts/check.sh` passes the pure logic tests, real GJS persistence checks in private temporary directories, and syntax/schema checks. **Phase 1 also passed integration in a real isolated GNOME Wayland session**, including pinning/deletion, stable IDs across a complete Shell process restart, private saved files, session-only mode, and preservation of future-version data. Historical Phase 0 results are retained separately in [its notes](docs/phase-0.md). Physical shortcut delivery, browser/terminal behavior, screen locking, themes, HiDPI, and monitor placement still need manual desktop checks.
+**Static checks and the complete engine/UI integration suite pass** in a real isolated GNOME Wayland session. Coverage includes measured independent masonry heights, full-content search, native keyboard actions and context menus, full previews, responsive widths, preferences bindings, restart persistence, and storage recovery. The private Shell log has no Clipsaic runtime exception stacks. See [the verification record](docs/phase-2.md#verification-record).
 
-To run the isolated integration harness:
+These [light](docs/screenshots/phase-2-light.png) and [dark](docs/screenshots/phase-2-dark.png) screenshots show the actual implementation using synthetic fixtures in the private compositor.
+
+Run the isolated synthetic-data harness with:
 
 ```sh
 ./scripts/test-integration.sh
 ```
 
-To stop recording before removing the extension, pause it or disable it. If you also want to remove saved history, use **Clear all** first; uninstalling the extension alone intentionally leaves user data intact.
+Physical keyboard delivery, real IME behavior, browser/terminal workflows, screen locking, HiDPI, multiple monitors, and performance still need the Phase 3 desktop checks. No compatibility or performance claim is made for untested setups.
+
+To stop recording before removal, pause or disable the extension. If saved history should also be removed, use **Clear all** first; uninstalling alone leaves user data intact.
 
 ```sh
 gnome-extensions disable clipsaic-phase0@local.invalid
 gnome-extensions uninstall clipsaic-phase0@local.invalid
 ```
 
-No public GitHub or GNOME Extensions release has been published. See [CHANGELOG.md](CHANGELOG.md).
+No GitHub or GNOME Extensions publication has been performed. See [CHANGELOG.md](CHANGELOG.md).

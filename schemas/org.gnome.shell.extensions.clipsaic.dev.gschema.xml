@@ -24,6 +24,23 @@
       <summary>Ignore a conservative set of recognizable secret formats</summary>
       <description>This cannot detect every secret and can produce false positives.</description>
     </key>
+    <key name="layout-mode" type="s">
+      <choices>
+        <choice value="masonry"/>
+        <choice value="list"/>
+      </choices>
+      <default>'masonry'</default>
+      <summary>Clipboard card layout</summary>
+    </key>
+    <key name="panel-width" type="u">
+      <range min="320" max="1040"/>
+      <default>520</default>
+      <summary>Preferred overlay width in logical pixels</summary>
+    </key>
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show a clipboard icon in the top bar</summary>
+    </key>
     <key name="test-interface-enabled" type="b">
       <default>false</default>
       <summary>Export synthetic-fixture diagnostics for isolated integration tests</summary>

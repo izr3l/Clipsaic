@@ -7,13 +7,14 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {ClipboardMonitor} from './src/core/clipboard-monitor.js';
 import {HistoryStore} from './src/core/history-store.js';
 import {HistoryPersistence} from './src/core/persistence.js';
 import {evaluateCapture} from './src/core/privacy.js';
 import {FIXTURES, fixtureForContent} from './src/core/fixtures.js';
-import {HistoryPanel} from './src/ui/history-panel.js';
+import {HistoryOverlay} from './src/ui/overlay.js';
 
 // Retain the provisional Phase 0 test namespace and UUID until public naming.
 const TEST_PATH = '/org/gnome/Shell/Extensions/ClipsaicPhase0';
@@ -29,6 +30,13 @@ const TEST_XML = `<node><interface name="${TEST_INTERFACE}">
 <method name="UnpinFixture"><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
 <method name="DeleteFixture"><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
 <method name="ClearRecent"/><method name="ClearAll"/>
+<method name="SearchTest"><arg type="u" direction="in"/></method>
+<method name="PressUIKey"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+<method name="SetLayout"><arg type="s" direction="in"/></method>
+<method name="SetPanelWidth"><arg type="u" direction="in"/></method>
+<method name="SetIndicator"><arg type="b" direction="in"/></method>
+<method name="SetAppearance"><arg type="s" direction="in"/></method>
+<method name="Snapshot"><arg type="b" direction="out"/></method>
 </interface></node>`;
 
 export default class Clipsaic extends Extension {
@@ -64,7 +72,7 @@ export default class Clipsaic extends Extension {
             } else if (!this._persistence.clear()) {
                 this._lastSaveSucceeded = false;
             }
-            this._panel = new HistoryPanel(this.uuid, {
+            this._panel = new HistoryOverlay(this._settings, {
                 getItems: () => this._store.snapshot(),
                 restore: id => this._restoreId(id),
                 pin: (id, pinned) => this._pin(id, pinned),
@@ -74,6 +82,7 @@ export default class Clipsaic extends Extension {
                 setPaused: value => this._settings.set_boolean('recording-paused', value),
                 setPersistence: value => this._settings.set_boolean('persist-history', value),
                 setSecretFilter: value => this._settings.set_boolean('ignore-suspected-secrets', value),
+                openPreferences: () => this._openPreferences(),
             });
             this._monitor = new ClipboardMonitor({
                 onChange: () => this._updatePanel(),
@@ -83,13 +92,14 @@ export default class Clipsaic extends Extension {
             this._settingsSignal = this._settings.connect('changed', (_settings, key) => this._settingChanged(key));
             const action = Main.wm.addKeybinding('toggle-clipsaic', this._settings,
                 Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-                Shell.ActionMode.NORMAL | Shell.ActionMode.POPUP, () => this._toggle());
+                Shell.ActionMode.NORMAL | Shell.ActionMode.POPUP | Shell.ActionMode.OVERVIEW, () => this._toggle());
             this._bindingRegistered = action !== Meta.KeyBindingAction.NONE;
+            this._syncIndicator();
             this._enableTestInterface();
             if (this._retentionPruned)
                 this._historyChanged();
             this._updatePanel();
-            console.info('Clipsaic history engine enabled');
+            console.info('Clipsaic enabled');
         } catch {
             this.disable();
             throw new Error('Clipsaic could not initialize; clipboard content was not logged');
@@ -106,6 +116,8 @@ export default class Clipsaic extends Extension {
         if (this._bindingRegistered)
             Main.wm.removeKeybinding('toggle-clipsaic');
         this._bindingRegistered = false;
+        this._indicator?.destroy();
+        this._indicator = null;
         this._monitor?.destroy();
         this._monitor = null;
         if (this._saveId)
@@ -117,7 +129,7 @@ export default class Clipsaic extends Extension {
         this._store = null;
         this._persistence = null;
         this._settings = null;
-        console.info('Clipsaic history engine disabled');
+        console.info('Clipsaic disabled');
     }
 
     _record(content) {
@@ -185,7 +197,43 @@ export default class Clipsaic extends Extension {
                 this._historyChanged();
             }
         }
+        if (key === 'show-indicator')
+            this._syncIndicator();
+        this._panel?.settingsChanged(key);
         this._updatePanel();
+    }
+
+    _syncIndicator() {
+        if (!this._settings.get_boolean('show-indicator')) {
+            this._indicator?.destroy();
+            this._indicator = null;
+            return;
+        }
+        if (this._indicator)
+            return;
+        this._indicator = new PanelMenu.Button(0.0, 'Clipsaic clipboard history', true);
+        this._indicatorIcon = new St.Icon({icon_name: 'edit-paste-symbolic', style_class: 'system-status-icon'});
+        this._indicator.add_child(this._indicatorIcon);
+        const click = new Clutter.ClickGesture();
+        click.set_recognize_on_press(true);
+        click.connect('recognize', () => this._toggle());
+        this._indicator.add_action(click);
+        const keys = new Clutter.KeyController();
+        keys.connect('key-press', () => {
+            const [, key] = keys.get_key();
+            if ([Clutter.KEY_Return, Clutter.KEY_space].includes(key)) {
+                this._toggle();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+        this._indicator.add_action(keys);
+        Main.panel.addToStatusArea(this.uuid, this._indicator);
+    }
+
+    _openPreferences() {
+        const failed = () => Main.notify('Clipsaic', 'Preferences could not be opened.');
+        try { this.openPreferences()?.catch(failed); } catch { failed(); }
     }
 
     _pin(id, pinned) {
@@ -255,6 +303,11 @@ export default class Clipsaic extends Extension {
         const status = !this._bindingRegistered ? 'Shortcut unavailable; use the panel icon'
             : storageProblem ? 'Recording in memory; saved history needs attention'
                 : this._monitor?.state ?? 'History ready';
+        if (this._indicator) {
+            const paused = this._settings.get_boolean('recording-paused');
+            this._indicatorIcon.icon_name = paused ? 'media-playback-pause-symbolic' : 'edit-paste-symbolic';
+            this._indicator.accessible_name = paused ? 'Clipsaic recording paused' : 'Clipsaic clipboard history';
+        }
         this._panel.update({
             counts: this._store.counts,
             paused: this._settings.get_boolean('recording-paused'),
@@ -293,12 +346,35 @@ export default class Clipsaic extends Extension {
             DeleteFixture: index => this._remove(this._fixtureItem(index)?.id),
             ClearRecent: () => this._clearRecent(),
             ClearAll: () => this._clearAll(),
+            SearchTest: index => this._panel.setSearch(['hidden search needle', 'CLIPSAIC_NO_MATCH_TEST', '', 'fixture'][index] ?? ''),
+            PressUIKey: key => this._pressUIKey(key),
+            SetLayout: mode => { if (['masonry', 'list'].includes(mode)) this._settings.set_string('layout-mode', mode); },
+            SetPanelWidth: width => { if (width >= 320 && width <= 1040) this._settings.set_uint('panel-width', width); },
+            SetIndicator: value => this._settings.set_boolean('show-indicator', value),
+            SetAppearance: value => {
+                if (['prefer-light', 'prefer-dark'].includes(value))
+                    new Gio.Settings({schema_id: 'org.gnome.desktop.interface'}).set_string('color-scheme', value);
+            },
+            SnapshotAsync: (_params, invocation) => this._takeSnapshot(invocation),
         });
         this._testObject.export(Gio.DBus.session, TEST_PATH);
     }
 
     _pressShortcut() {
-        const keys = [Clutter.KEY_Super_L, Clutter.KEY_Shift_L, Clutter.KEY_v];
+        return this._emitChord([Clutter.KEY_Super_L, Clutter.KEY_Shift_L, Clutter.KEY_v]);
+    }
+
+    _pressUIKey(name) {
+        const keys = {Down: [Clutter.KEY_Down], Up: [Clutter.KEY_Up], Left: [Clutter.KEY_Left],
+            Right: [Clutter.KEY_Right], Enter: [Clutter.KEY_Return], Space: [Clutter.KEY_space],
+            Escape: [Clutter.KEY_Escape], Tab: [Clutter.KEY_Tab], Delete: [Clutter.KEY_Delete],
+            ShiftTab: [Clutter.KEY_Shift_L, Clutter.KEY_Tab], CtrlP: [Clutter.KEY_Control_L, Clutter.KEY_p],
+            ShiftDown: [Clutter.KEY_Shift_L, Clutter.KEY_Down], Menu: [Clutter.KEY_Menu],
+            CtrlF: [Clutter.KEY_Control_L, Clutter.KEY_f]};
+        return keys[name] ? this._emitChord(keys[name]) : false;
+    }
+
+    _emitChord(keys) {
         try {
             for (const key of keys)
                 this._testKeyboard.notify_keyval(GLib.get_monotonic_time(), key, Clutter.KeyState.PRESSED);
@@ -309,6 +385,35 @@ export default class Clipsaic extends Extension {
             for (const key of keys.reverse()) {
                 try { this._testKeyboard?.notify_keyval(GLib.get_monotonic_time(), key, Clutter.KeyState.RELEASED); } catch { /* fixed chord only */ }
             }
+        }
+    }
+
+    _takeSnapshot(invocation) {
+        const reply = success => invocation.return_value(new GLib.Variant('(b)', [success]));
+        const bounds = this._panel.debugState().bounds;
+        if (!this._panel.isOpen || !bounds || bounds.width <= 0 || bounds.height <= 0) {
+            reply(false);
+            return;
+        }
+        let stream;
+        try {
+            const file = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_cache_dir(), 'clipsaic-overlay.png']));
+            stream = file.replace(null, false, Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+            const screenshot = new Shell.Screenshot();
+            screenshot.screenshot_area(Math.round(bounds.x), Math.round(bounds.y), Math.round(bounds.width), Math.round(bounds.height),
+                stream, (object, result) => {
+                    try {
+                        object.screenshot_area_finish(result);
+                        stream.close(null);
+                        reply(true);
+                    } catch {
+                        try { stream.close(null); } catch { /* isolated test file only */ }
+                        reply(false);
+                    }
+                });
+        } catch {
+            try { stream?.close(null); } catch { /* isolated test file only */ }
+            reply(false);
         }
     }
 
@@ -325,6 +430,8 @@ export default class Clipsaic extends Extension {
             latestFixtureId: this._lastCapturedFixtureId,
             stats: {...this._monitor.stats},
             restores: this._restores,
+            ui: this._panel.debugState(),
+            indicatorVisible: Boolean(this._indicator),
             counts: this._store.counts,
             storageStatus: this._storageStatus,
             lastSaveSucceeded: this._lastSaveSucceeded,

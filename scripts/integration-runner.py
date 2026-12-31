@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from importlib.util import spec_from_file_location, module_from_spec
 
 PROJECT = Path(__file__).resolve().parent.parent
 UUID = 'clipsaic-phase0@local.invalid'
@@ -110,6 +111,20 @@ def main():
                     raise AssertionError(message)
                 print(f'PASS {message}', flush=True)
 
+            def ui_checks():
+                ui_spec = spec_from_file_location('clipsaic_ui_integration', PROJECT / 'scripts/ui-integration.py')
+                ui_module = module_from_spec(ui_spec)
+                ui_spec.loader.exec_module(ui_module)
+                ui_module.run_ui_checks(call, status, wait_for, fixture, check, root, env, PROJECT)
+                check(call('GetExtensionErrors', UUID, interface='org.gnome.Shell.Extensions', path='/org/gnome/Shell') == '(@as [],)',
+                      'overlay and engine leave no Shell extension errors')
+                log.flush()
+                log.seek(0)
+                private_log = log.read()
+                log.seek(0, os.SEEK_END)
+                check(f'/{UUID}/src/' not in private_log and f'/{UUID}/extension.js:' not in private_log,
+                      'private Shell log has no Clipsaic runtime exception stack')
+
             try:
                 state = wait_for(lambda value: value['enabled'] and not value['startingUp'],
                                  'Extension did not enable after Shell startup', timeout=20)
@@ -121,6 +136,9 @@ def main():
                 call('PressShortcut')
                 wait_for(lambda value: not value['panelOpen'], 'Panel did not close')
                 check(True, 'Super+Shift+V opens and closes the native diagnostic panel')
+                if os.environ.get('CLIPSAIC_UI_ONLY') == '1':
+                    ui_checks()
+                    return
                 for index, fixture_id in [('0', 'text'), ('1', 'multiline'), ('2', 'url')]:
                     fixture(index, '--hold-ms', '400')
                     wait_for(lambda value: value['latestFixtureId'] == fixture_id,
@@ -308,6 +326,7 @@ def main():
                 call('ClearAll')
                 check(call('GetExtensionErrors', UUID, interface='org.gnome.Shell.Extensions', path='/org/gnome/Shell') == '(@as [],)',
                       'extension reports no Shell lifecycle errors')
+                ui_checks()
                 print('Isolated GNOME Wayland integration passed.', flush=True)
             except Exception:
                 # Only the isolated Shell saw synthetic clipboard input.
