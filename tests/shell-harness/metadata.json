@@ -1,0 +1,8 @@
+{
+  "uuid": "clipsaic-qa-controller@local.invalid",
+  "name": "Clipsaic isolated QA controller",
+  "description": "Temporary session-mode lifecycle controller for the private test compositor. Not part of the Clipsaic package.",
+  "shell-version": ["51"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version": 1
+}

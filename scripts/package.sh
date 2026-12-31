@@ -24,14 +24,16 @@ trap 'rm -rf -- "$stage_dir"' EXIT
 mkdir -- "$stage_dir/source" "$stage_dir/output"
 
 # Explicit inputs keep project notes, tests and development scripts out of ZIPs.
-for file in extension.js metadata.json stylesheet.css LICENSE; do
+for file in extension.js prefs.js metadata.json stylesheet.css LICENSE; do
     cp -- "$project_dir/$file" "$stage_dir/source/$file"
 done
-cp -R -- "$project_dir/src" "$project_dir/schemas" "$stage_dir/source/"
+cp -R -- "$project_dir/src" "$project_dir/schemas" "$project_dir/icons" "$stage_dir/source/"
+rm -f -- "$stage_dir/source/src/core/fixtures.js"
 glib-compile-schemas --strict "$stage_dir/source/schemas"
 
 gnome-extensions pack \
     --extra-source=src \
+    --extra-source=icons \
     --extra-source=LICENSE \
     --out-dir="$stage_dir/output" \
     "$stage_dir/source"

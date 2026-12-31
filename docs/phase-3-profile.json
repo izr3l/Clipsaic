@@ -1,0 +1,99 @@
+{
+  "recordedAtUTC": "2026-12-31T17:16:34+00:00",
+  "measurementScope": "Whole isolated GNOME Shell process; not extension-only resource accounting",
+  "environment": {
+    "distribution": "Fedora release 45 (Forty Five)",
+    "kernel": "7.3.11-300.fc45.x86_64",
+    "architecture": "x86_64",
+    "cpuModel": "Intel(R) Core(TM) i5-6200U CPU @ 2.30GHz",
+    "gnomeShell": "GNOME Shell 51.2",
+    "gjs": "gjs 1.90.2",
+    "compositorArguments": [
+      "gnome-shell",
+      "--headless",
+      "--virtual-monitor=1280x800",
+      "--wayland-display=clipsaic-test",
+      "--no-x11",
+      "--virtual-monitor=2560x1440"
+    ],
+    "settingsBackend": "memory",
+    "softwareRenderingRequested": true,
+    "clockTicksPerSecond": 100
+  },
+  "dataset": {
+    "items": 100,
+    "contentBytes": 42855,
+    "layout": "masonry",
+    "panelWidthLogicalPixels": 520,
+    "source": "Built-in public synthetic text/URL generator; no personal clipboard data"
+  },
+  "cpuWindows": [
+    {
+      "name": "extension-disabled",
+      "elapsedSeconds": 5.000829,
+      "cpuTicks": 11,
+      "cpuTimeSeconds": 0.11,
+      "cpuPercentOfOneCore": 2.2,
+      "rssStartKiB": 275384,
+      "rssEndKiB": 274984
+    },
+    {
+      "name": "enabled-closed-100-items",
+      "elapsedSeconds": 5.000949,
+      "cpuTicks": 7,
+      "cpuTimeSeconds": 0.07,
+      "cpuPercentOfOneCore": 1.4,
+      "rssStartKiB": 289076,
+      "rssEndKiB": 286860
+    },
+    {
+      "name": "enabled-closed-after-20-cycles",
+      "elapsedSeconds": 5.000983,
+      "cpuTicks": 1,
+      "cpuTimeSeconds": 0.01,
+      "cpuPercentOfOneCore": 0.2,
+      "rssStartKiB": 355292,
+      "rssEndKiB": 355316
+    }
+  ],
+  "wholeShellRSSKiB": {
+    "disabledBaseline": 274984,
+    "enabledClosedAfterWarmup": 289076,
+    "immediatelyAfterTwentyCleanupCycles": 355264,
+    "afterFinalIdleWindow": 355316,
+    "processLifetimeHighWaterAfterCycles": 582832
+  },
+  "latencyMs": {
+    "setupWarmupOpen": 637.794,
+    "samples": [
+      476.326,
+      446.328,
+      472.071,
+      493.315,
+      519.03,
+      468.537,
+      477.137,
+      467.554,
+      489.486,
+      549.964
+    ],
+    "min": 446.328,
+    "median": 476.732,
+    "p95": 549.964,
+    "percentileMethod": "Nearest rank; p95 of ten samples is their maximum",
+    "pollIntervalRequestedMs": 10.0,
+    "readyCondition": "100 finite positive card allocations and final overlay opacity 255"
+  },
+  "timedOpenClosePairs": 10,
+  "cleanupOpenClosePairs": 20,
+  "totalOpenClosePairsIncludingWarmup": 31,
+  "limitations": [
+    "CPU percentages use process user+system ticks divided by wall time and one CPU core; they can exceed 100% for multiple threads.",
+    "Five-second windows and clock-tick resolution do not establish zero idle cost or predict all desktop workloads.",
+    "RSS measures the whole Shell process, including compositor, allocator, font, renderer and diagnostic-interface caches; it is not isolated extension memory.",
+    "RSS growth alone does not prove a leak; no forced garbage collection is used. GPU and child-process memory are not fully represented.",
+    "Opening observations include D-Bus subprocess/polling overhead and the normal 100ms opening fade; ten warm samples are not an SLA or a cold-login benchmark.",
+    "This is a headless virtual-monitor test on this machine, not physical display, multi-monitor, HiDPI or input-method certification.",
+    "The software-rendering environment flag is recorded as a request, not proof of which renderer was selected."
+  ]
+}

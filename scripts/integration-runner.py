@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Real Shell/Wayland integration, isolated from the user's bus and clipboard."""
 import ast
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -11,9 +12,11 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from importlib.util import spec_from_file_location, module_from_spec
 
 PROJECT = Path(__file__).resolve().parent.parent
 UUID = 'clipsaic-phase0@local.invalid'
+CONTROLLER_UUID = 'clipsaic-qa-controller@local.invalid'
 PATH = '/org/gnome/Shell/Extensions/ClipsaicPhase0'
 INTERFACE = 'org.gnome.Shell.Extensions.ClipsaicPhase0'
 
@@ -23,7 +26,9 @@ def main():
     parent_bus = os.environ.get('CLIPSAIC_PHASE0_PARENT_BUS')
     if parent_bus is None or os.environ.get('DBUS_SESSION_BUS_ADDRESS', parent_bus) == parent_bus:
         raise RuntimeError('Use scripts/test-integration.sh (requires a private dbus-run-session).')
-    with tempfile.TemporaryDirectory(prefix='clipsaic-phase1-') as directory:
+    phase3 = os.environ.get('CLIPSAIC_PHASE3') == '1'
+    release_smoke = os.environ.get('CLIPSAIC_RELEASE_SMOKE') == '1'
+    with tempfile.TemporaryDirectory(prefix='clipsaic-qa-') as directory:
         root = Path(directory)
         env = os.environ.copy()
         for name, child in [('XDG_DATA_HOME', 'data'), ('XDG_CONFIG_HOME', 'config'),
@@ -42,23 +47,37 @@ def main():
         extension_dir.mkdir(parents=True)
         with zipfile.ZipFile(PROJECT / f'dist/{UUID}.shell-extension.zip') as archive:
             archive.extractall(extension_dir)
+        if not release_smoke:
+            shutil.copy(extension_dir / 'extension.js', extension_dir / 'application.js')
+            shutil.copy(PROJECT / 'tests/gnome-test-driver.js', extension_dir / 'qa-driver.js')
+            shutil.copy(PROJECT / 'src/core/fixtures.js', extension_dir / 'src/core/fixtures.js')
+            (extension_dir / 'extension.js').write_text("export {default} from './qa-driver.js';\n")
+        enabled = [UUID]
+        if phase3:
+            controller_dir = root / 'data/gnome-shell/extensions' / CONTROLLER_UUID
+            shutil.copytree(PROJECT / 'tests/shell-harness', controller_dir)
+            enabled.insert(0, CONTROLLER_UUID)
         # Extension.getSettings() prefers the package's own schema source.
-        (extension_dir / 'schemas/99-clipsaic-test.gschema.override').write_text(
-            '[org.gnome.shell.extensions.clipsaic.dev]\ntest-interface-enabled=true\n')
+        if not release_smoke:
+            (extension_dir / 'schemas/99-clipsaic-test.gschema.override').write_text(
+                '[org.gnome.shell.extensions.clipsaic.dev]\ntest-interface-enabled=true\n')
         subprocess.run(['glib-compile-schemas', '--strict', str(extension_dir / 'schemas')], check=True, env=env)
         schema_dir = root / 'schemas'
         shutil.copy('/usr/share/glib-2.0/schemas/org.gnome.shell.gschema.xml', schema_dir)
         shutil.copy(PROJECT / 'schemas/org.gnome.shell.extensions.clipsaic.dev.gschema.xml', schema_dir)
         (schema_dir / '99-clipsaic-test.gschema.override').write_text(
-            f"[org.gnome.shell]\nenabled-extensions=['{UUID}']\nwelcome-dialog-last-shown-version='51.2'\n"
-            '[org.gnome.shell.extensions.clipsaic.dev]\ntest-interface-enabled=true\n')
+            f"[org.gnome.shell]\nenabled-extensions={enabled!r}\nwelcome-dialog-last-shown-version='51.2'\n"
+            + ('' if release_smoke else '[org.gnome.shell.extensions.clipsaic.dev]\ntest-interface-enabled=true\n'))
         subprocess.run(['glib-compile-schemas', '--strict', str(schema_dir)], check=True, env=env)
         log_path = root / 'shell.log'
         with log_path.open('w+') as log:
-            shell = subprocess.Popen([
+            shell_args = [
                 'gnome-shell', '--headless', '--virtual-monitor=1280x800',
                 '--wayland-display=clipsaic-test', '--no-x11',
-            ], env=env, stdout=log, stderr=subprocess.STDOUT)
+            ]
+            if phase3:
+                shell_args.append('--virtual-monitor=2560x1440')
+            shell = subprocess.Popen(shell_args, env=env, stdout=log, stderr=subprocess.STDOUT)
 
             def call(method, *args, interface=INTERFACE, path=PATH):
                 result = subprocess.run([
@@ -110,7 +129,97 @@ def main():
                     raise AssertionError(message)
                 print(f'PASS {message}', flush=True)
 
+            def ui_checks():
+                ui_spec = spec_from_file_location('clipsaic_ui_integration', PROJECT / 'scripts/ui-integration.py')
+                ui_module = module_from_spec(ui_spec)
+                ui_spec.loader.exec_module(ui_module)
+                ui_module.run_ui_checks(call, status, wait_for, fixture, check, root, env, PROJECT)
+                check(call('GetExtensionErrors', UUID, interface='org.gnome.Shell.Extensions', path='/org/gnome/Shell') == '(@as [],)',
+                      'overlay and engine leave no Shell extension errors')
+                log.flush()
+                log.seek(0)
+                private_log = log.read()
+                log.seek(0, os.SEEK_END)
+                check(all(f'/{UUID}/{name}' not in private_log for name in ['src/', 'extension.js:', 'application.js:', 'qa-driver.js:']),
+                      'private Shell log has no Clipsaic runtime exception stack')
+
+            def phase3_checks():
+                report = {'recordedAtUTC': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+                sections = ['desktop', 'profile'] if os.environ.get('CLIPSAIC_DESKTOP_ONLY') == '1' else ['reliability', 'desktop', 'profile']
+                for name in sections:
+                    spec = spec_from_file_location(f'clipsaic_{name}_integration', PROJECT / f'scripts/{name}-integration.py')
+                    module = module_from_spec(spec)
+                    spec.loader.exec_module(module)
+                    arguments = [call, status, wait_for]
+                    if name != 'profile':
+                        arguments.append(fixture)
+                    arguments.extend([check, root, env, PROJECT])
+                    if name == 'profile':
+                        arguments.append(shell)
+                    report[name] = getattr(module, f'run_{name}_checks')(*arguments)
+                check(call('GetExtensionErrors', UUID, interface='org.gnome.Shell.Extensions', path='/org/gnome/Shell') == '(@as [],)',
+                      'Phase 3 leaves no extension lifecycle errors')
+                log.flush()
+                log.seek(0)
+                private_log = log.read()
+                log.seek(0, os.SEEK_END)
+                check(all(f'/{UUID}/{name}' not in private_log for name in
+                          ['src/', 'extension.js:', 'application.js:', 'qa-driver.js:']),
+                      'Phase 3 leaves no Clipsaic runtime exception stack')
+                (PROJECT / 'docs/phase-3-results.json').write_text(json.dumps(report, indent=2) + '\n')
+                print('Phase 3 isolated desktop checks passed.', flush=True)
+
+            def release_checks():
+                qa_path = '/org/gnome/Shell/Extensions/ClipsaicQA'
+                qa_interface = 'org.gnome.Shell.Extensions.ClipsaicQA'
+                def qa(method):
+                    return call(method, interface=qa_interface, path=qa_path)
+                def wait_qa(predicate, message):
+                    deadline = time.monotonic() + 25
+                    while time.monotonic() < deadline:
+                        try:
+                            value = json.loads(ast.literal_eval(qa('GetState'))[0])
+                            if predicate(value):
+                                return value
+                        except RuntimeError:
+                            pass
+                        time.sleep(0.1)
+                    raise AssertionError(message)
+                wait_qa(lambda value: value['clipsaicState'] == 'ACTIVE' and value['panelCount'] == 1 and not value['startingUp'],
+                        'Pristine release did not enable')
+                qa('PressEscape')
+                wait_qa(lambda value: value['modalCount'] == 0 and value['actionMode'] == 1, 'Overview did not close for release smoke')
+                for _ in range(3):
+                    check(qa('PressShortcut') == '(true,)', 'independent keyboard sends release shortcut')
+                    wait_qa(lambda value: value['visiblePanelCount'] == 1 and value['modalCount'] == 1,
+                            'Pristine release overlay did not open')
+                    qa('PressEscape')
+                    wait_qa(lambda value: value['visiblePanelCount'] == 0 and value['modalCount'] == 0,
+                            'Pristine release overlay did not close cleanly')
+                try:
+                    status()
+                except RuntimeError:
+                    check(True, 'pristine production package exposes no diagnostic D-Bus interface')
+                else:
+                    raise AssertionError('Production diagnostics were exported')
+                check(call('GetExtensionErrors', UUID, interface='org.gnome.Shell.Extensions', path='/org/gnome/Shell') == '(@as [],)',
+                      'pristine release reports no lifecycle errors')
+                log.flush()
+                log.seek(0)
+                private_log = log.read()
+                log.seek(0, os.SEEK_END)
+                check(f'/{UUID}/src/' not in private_log and f'/{UUID}/extension.js:' not in private_log,
+                      'pristine release leaves no runtime exception stack')
+                report = {'recordedAtUTC': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                          'pristinePackage': True, 'shortcutOpenEscapeCloseCycles': 3,
+                          'diagnosticInterfaceAbsent': True, 'extensionErrors': []}
+                (PROJECT / 'docs/phase-3-release-smoke.json').write_text(json.dumps(report, indent=2) + '\n')
+                print('Pristine release smoke passed.', flush=True)
+
             try:
+                if release_smoke:
+                    release_checks()
+                    return
                 state = wait_for(lambda value: value['enabled'] and not value['startingUp'],
                                  'Extension did not enable after Shell startup', timeout=20)
                 check(state['shortcutRegistered'], 'Super+Shift+V registered')
@@ -120,7 +229,13 @@ def main():
                 wait_for(lambda value: value['panelOpen'], 'Panel did not open')
                 call('PressShortcut')
                 wait_for(lambda value: not value['panelOpen'], 'Panel did not close')
-                check(True, 'Super+Shift+V opens and closes the native diagnostic panel')
+                check(True, 'Super+Shift+V opens and closes the native overlay')
+                if os.environ.get('CLIPSAIC_UI_ONLY') == '1':
+                    ui_checks()
+                    return
+                if os.environ.get('CLIPSAIC_PHASE3_ONLY') == '1':
+                    phase3_checks()
+                    return
                 for index, fixture_id in [('0', 'text'), ('1', 'multiline'), ('2', 'url')]:
                     fixture(index, '--hold-ms', '400')
                     wait_for(lambda value: value['latestFixtureId'] == fixture_id,
@@ -308,6 +423,9 @@ def main():
                 call('ClearAll')
                 check(call('GetExtensionErrors', UUID, interface='org.gnome.Shell.Extensions', path='/org/gnome/Shell') == '(@as [],)',
                       'extension reports no Shell lifecycle errors')
+                ui_checks()
+                if phase3:
+                    phase3_checks()
                 print('Isolated GNOME Wayland integration passed.', flush=True)
             except Exception:
                 # Only the isolated Shell saw synthetic clipboard input.
