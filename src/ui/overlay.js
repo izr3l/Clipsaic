@@ -346,12 +346,14 @@ export class HistoryOverlay {
         if (!this._isOpen || !this._dirty || this._previewOpen)
             return;
         this._hideTooltip();
-        this._destroyContext();
         this._dirty = false;
         const focus = global.stage.get_key_focus();
         const oldCard = this._cards.get(this._selectedId);
-        const hadCardFocus = oldCard && focus && (oldCard === focus || oldCard.contains(focus));
+        const hadContextFocus = focus && this._contextMenu?.isOpen &&
+            (this._contextMenu.actor === focus || this._contextMenu.actor.contains(focus));
+        const hadCardFocus = hadContextFocus || oldCard && focus && (oldCard === focus || oldCard.contains(focus));
         const actionIndex = oldCard?._clipsaicActionButtons.indexOf(focus) ?? -1;
+        this._destroyContext();
         const oldIndex = this._resultIds.indexOf(this._selectedId);
         const oldId = this._selectedId;
         const items = filterItems(this._actions.getItems(), this._query);

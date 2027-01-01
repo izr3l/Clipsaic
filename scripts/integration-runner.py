@@ -27,6 +27,7 @@ def main():
     if parent_bus is None or os.environ.get('DBUS_SESSION_BUS_ADDRESS', parent_bus) == parent_bus:
         raise RuntimeError('Use scripts/test-integration.sh (requires a private dbus-run-session).')
     phase3 = os.environ.get('CLIPSAIC_PHASE3') == '1'
+    phase4 = os.environ.get('CLIPSAIC_PHASE4') == '1'
     release_smoke = os.environ.get('CLIPSAIC_RELEASE_SMOKE') == '1'
     with tempfile.TemporaryDirectory(prefix='clipsaic-qa-') as directory:
         root = Path(directory)
@@ -169,6 +170,31 @@ def main():
                 (PROJECT / 'docs/phase-3-results.json').write_text(json.dumps(report, indent=2) + '\n')
                 print('Phase 3 isolated desktop checks passed.', flush=True)
 
+            def phase4_checks():
+                if os.environ.get('CLIPSAIC_PHASE4_ONLY') == '1':
+                    preferences_env = dict(env, GI_TYPELIB_PATH='/usr/lib64/gnome-shell/girepository-1.0')
+                    subprocess.run(['gjs', '-m', str(PROJECT / 'scripts/test-preferences.js')],
+                                   env=preferences_env, check=True, timeout=25)
+                    shutil.copy(root / 'cache/clipsaic-overlay.png', PROJECT / 'docs/screenshots/phase-4-preferences.png')
+                spec = spec_from_file_location('clipsaic_expiration_integration', PROJECT / 'scripts/expiration-integration.py')
+                module = module_from_spec(spec)
+                spec.loader.exec_module(module)
+                results = module.run_expiration_checks(call, status, wait_for, fixture, check, root, env, PROJECT)
+                check(call('GetExtensionErrors', UUID, interface='org.gnome.Shell.Extensions', path='/org/gnome/Shell') == '(@as [],)',
+                      'expiration leaves no extension lifecycle errors')
+                log.flush()
+                log.seek(0)
+                private_log = log.read()
+                log.seek(0, os.SEEK_END)
+                check(all(f'/{UUID}/{name}' not in private_log for name in
+                          ['src/', 'extension.js:', 'application.js:', 'qa-driver.js:']),
+                      'expiration leaves no Clipsaic runtime exception stack')
+                report = {'recordedAtUTC': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                          'metadata': json.loads((PROJECT / 'metadata.json').read_text()),
+                          'engineAndUIIncluded': os.environ.get('CLIPSAIC_PHASE4_ONLY') != '1',
+                          'expiration': results}
+                (PROJECT / 'docs/phase-4-results.json').write_text(json.dumps(report, indent=2) + '\n')
+
             def release_checks():
                 qa_path = '/org/gnome/Shell/Extensions/ClipsaicQA'
                 qa_interface = 'org.gnome.Shell.Extensions.ClipsaicQA'
@@ -213,7 +239,9 @@ def main():
                 report = {'recordedAtUTC': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                           'pristinePackage': True, 'shortcutOpenEscapeCloseCycles': 3,
                           'diagnosticInterfaceAbsent': True, 'extensionErrors': []}
-                (PROJECT / 'docs/phase-3-release-smoke.json').write_text(json.dumps(report, indent=2) + '\n')
+                report['metadata'] = json.loads((PROJECT / 'metadata.json').read_text())
+                phase = 3 if report['metadata']['version'] == 4 else 4
+                (PROJECT / f'docs/phase-{phase}-release-smoke.json').write_text(json.dumps(report, indent=2) + '\n')
                 print('Pristine release smoke passed.', flush=True)
 
             try:
@@ -235,6 +263,9 @@ def main():
                     return
                 if os.environ.get('CLIPSAIC_PHASE3_ONLY') == '1':
                     phase3_checks()
+                    return
+                if os.environ.get('CLIPSAIC_PHASE4_ONLY') == '1':
+                    phase4_checks()
                     return
                 for index, fixture_id in [('0', 'text'), ('1', 'multiline'), ('2', 'url')]:
                     fixture(index, '--hold-ms', '400')
@@ -426,6 +457,8 @@ def main():
                 ui_checks()
                 if phase3:
                     phase3_checks()
+                if phase4:
+                    phase4_checks()
                 print('Isolated GNOME Wayland integration passed.', flush=True)
             except Exception:
                 # Only the isolated Shell saw synthetic clipboard input.

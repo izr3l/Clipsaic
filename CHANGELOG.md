@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 Alpha 1 — Phase 4.1
+
+- Added optional expiration of unpinned history since its latest copy, off by default. Presets cover 1 hour, 1 day, 7 days and 30 days; custom settings are preserved.
+- Keep pins indefinitely. Unpinning an overdue item expires it before count retention can evict fresh recent data; loading and count-limit changes also apply age retention first.
+- Added a single cancellable expiry timer, plus sweeps on load and actions. Expiration continues in paused/session-only mode and respects protected malformed/future storage.
+- Preserve search and usable focus when automatic removal closes a preview or native context menu.
+- Added focused engine/lifecycle tests, native preferences and expiration QA, and current-candidate package validation. This is the first incremental V1.1 enhancement; images, file references and other Phase 4 items remain pending.
+
 ## 1.0.0 RC1 — Phase 3
 
 - Cancel in-flight clipboard reads synchronously at the locked session-mode boundary, guard asynchronous completion independently, and close the overlay immediately. Unlock never backfills.

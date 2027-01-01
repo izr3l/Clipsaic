@@ -38,7 +38,7 @@ def main():
         metadata = json.loads(package.read('metadata.json'))
         assert metadata['uuid'] == 'clipsaic-phase0@local.invalid'
         assert metadata['shell-version'] == ['51']
-        assert metadata['version'] == 4 and metadata['version-name'] == '1.0.0 RC1'
+        assert metadata == json.loads((project / 'metadata.json').read_text()), 'Package metadata differs from the project'
         schema = ET.fromstring(package.read('schemas/org.gnome.shell.extensions.clipsaic.dev.gschema.xml'))
         diagnostic = schema.find(".//key[@name='test-interface-enabled']/default")
         assert diagnostic is None or diagnostic.text == 'false', 'Diagnostics enabled by default'
@@ -50,6 +50,13 @@ def main():
                                         env=dict(os.environ, GSETTINGS_BACKEND='memory'),
                                         text=True, capture_output=True, timeout=5, check=True)
                 assert result.stdout.strip() == 'false', 'Compiled diagnostics default is enabled'
+                age = subprocess.run(['gsettings', '--schemadir', directory, 'get',
+                                      metadata['settings-schema'], 'history-max-age'],
+                                     env=dict(os.environ, GSETTINGS_BACKEND='memory'),
+                                     text=True, capture_output=True, timeout=5, check=True)
+                assert age.stdout.strip() == 'uint32 0', 'Compiled automatic expiration must default off'
+        age_default = schema.find(".//key[@name='history-max-age']/default")
+        assert age_default is not None and age_default.text == '0', 'Automatic expiry must default off'
         assert 'GNU GENERAL PUBLIC LICENSE' in package.read('LICENSE').decode()
         assert package.testzip() is None, 'ZIP checksum failure'
     print('PASS release ZIP inputs, namespace, license, schema defaults, checksums, and diagnostic exclusion')

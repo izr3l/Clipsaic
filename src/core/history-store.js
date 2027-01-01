@@ -4,6 +4,7 @@ const MAX_HISTORY_LIMIT = 1000;
 const MAX_HISTORY_BYTES = 8 * 1024 * 1024;
 const MAX_ITEM_BYTES = 64 * 1024;
 const MAX_PINS = 5;
+const MAX_HISTORY_AGE_SECONDS = 31536000;
 const ITEM_FIELDS = ['id', 'type', 'mimeType', 'content', 'createdAt', 'lastCopiedAt', 'pinned'];
 const encoder = new TextEncoder();
 
@@ -144,15 +145,31 @@ export class HistoryStore {
         return {ok: true, changed: true};
     }
 
-    unpin(id) {
+    unpin(id, maxAgeSeconds = 0) {
+        if (!validInteger(maxAgeSeconds, 0, MAX_HISTORY_AGE_SECONDS))
+            return failure('invalid-max-age');
         if (this._recent.some(item => item.id === id))
             return {ok: true, changed: false};
         const index = this._pinned.findIndex(item => item.id === id);
         if (index < 0)
             return failure('not-found');
+        let timestamp;
+        if (maxAgeSeconds > 0) {
+            try {
+                timestamp = this._now();
+            } catch {
+                return failure('clock-unavailable');
+            }
+            if (!validTimestamp(timestamp))
+                return failure('clock-unavailable');
+        }
         const [item] = this._pinned.splice(index, 1);
         item.pinned = false;
         this._recent.unshift(item);
+        // The old pin can already be past its deadline. Remove expired recent
+        // items before count/byte retention could evict a surviving fresh item.
+        if (maxAgeSeconds > 0)
+            this.expire(maxAgeSeconds, timestamp);
         this._prune();
         return {ok: true, changed: true};
     }
@@ -192,6 +209,49 @@ export class HistoryStore {
         this._historyLimit = limit;
         this._prune();
         return {ok: true, changed};
+    }
+
+    /** Remove only recent items whose most recent copy has reached its age limit. */
+    expire(maxAgeSeconds, timestamp) {
+        if (!validInteger(maxAgeSeconds, 0, MAX_HISTORY_AGE_SECONDS))
+            return failure('invalid-max-age');
+        if (maxAgeSeconds === 0)
+            return {ok: true, changed: false, dropped: 0};
+        if (timestamp === undefined) {
+            try {
+                timestamp = this._now();
+            } catch {
+                return failure('clock-unavailable');
+            }
+        }
+        if (!validTimestamp(timestamp))
+            return failure('clock-unavailable');
+
+        const cutoff = Date.parse(timestamp) - maxAgeSeconds * 1000;
+        const remaining = [];
+        let releasedBytes = 0;
+        for (const item of this._recent) {
+            if (Date.parse(item.lastCopiedAt) <= cutoff)
+                releasedBytes += item._bytes;
+            else
+                remaining.push(item);
+        }
+        const dropped = this._recent.length - remaining.length;
+        if (dropped > 0) {
+            this._recent = remaining;
+            this._bytes -= releasedBytes;
+        }
+        return {ok: true, changed: dropped > 0, dropped};
+    }
+
+    /** Earliest recent deadline, independent of display order or the current clock. */
+    nextExpirationAt(maxAgeSeconds) {
+        if (!validInteger(maxAgeSeconds, 1, MAX_HISTORY_AGE_SECONDS) || this._recent.length === 0)
+            return null;
+        let earliest = Infinity;
+        for (const item of this._recent)
+            earliest = Math.min(earliest, Date.parse(item.lastCopiedAt) + maxAgeSeconds * 1000);
+        return earliest;
     }
 
     /**
