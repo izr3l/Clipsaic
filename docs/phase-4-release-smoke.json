@@ -1,0 +1,18 @@
+{
+  "recordedAtUTC": "2027-01-01T13:11:19+00:00",
+  "pristinePackage": true,
+  "shortcutOpenEscapeCloseCycles": 3,
+  "diagnosticInterfaceAbsent": true,
+  "extensionErrors": [],
+  "metadata": {
+    "uuid": "clipsaic-phase0@local.invalid",
+    "name": "Clipsaic",
+    "description": "Native text and URL clipboard history with masonry cards, search, keyboard navigation, and private local storage.",
+    "shell-version": [
+      "51"
+    ],
+    "version": 5,
+    "version-name": "1.1.0 Alpha 1",
+    "settings-schema": "org.gnome.shell.extensions.clipsaic.dev"
+  }
+}

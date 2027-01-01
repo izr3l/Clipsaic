@@ -22,8 +22,14 @@ def run_ui_checks(call, status, wait_for, fixture, check, root, env, project):
     result = subprocess.run(['gjs', '-m', str(project / 'scripts/test-preferences.js')],
                             env=preferences_env, text=True, capture_output=True, timeout=20)
     if result.returncode:
+        failed_capture = root / 'cache/clipsaic-overlay.png'
+        if failed_capture.is_file():
+            shutil.copy(failed_capture, '/tmp/clipsaic-phase4-preferences-debug.png')
         raise AssertionError('Native preferences failed: ' + result.stdout + result.stderr)
     print(result.stdout.strip(), flush=True)
+    preferences_capture = root / 'cache/clipsaic-overlay.png'
+    if preferences_capture.is_file():
+        shutil.copy(preferences_capture, project / 'docs/screenshots/phase-4-preferences.png')
     call('ClearAll')
     for index in ['0', '1', '2', '9']:
         fixture(index, '--hold-ms', '400')

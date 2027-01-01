@@ -2,7 +2,7 @@
 
 Everything you've copied, in one place.
 
-Clipsaic is a local-first GNOME clipboard manager. **1.0.0 RC1** provides text/URL history, a floating masonry overlay, full-content search, keyboard navigation, and native preferences. Cards have independently measured heights rather than uniform rows. A traditional list view is also available. See the [product handoff](Clipsaic_Codex_Handoff.md) and [Phase 3 verification and release notes](docs/phase-3.md).
+Clipsaic is a local-first GNOME clipboard manager. **1.1.0 Alpha 1** adds optional history expiration to the existing text/URL manager, floating masonry overlay, full-content search, keyboard navigation, and native preferences. Cards have independently measured heights rather than uniform rows. A traditional list view is also available. See the [product handoff](Clipsaic_Codex_Handoff.md) and [Phase 4.1 notes](docs/phase-4.md).
 
 The license is [GPL-3.0-or-later](LICENSE). The provisional UUID remains `clipsaic-phase0@local.invalid` for upgrades of the development installation; it is not the final public namespace.
 
@@ -76,6 +76,8 @@ Clipboard history is sensitive local data. History is **unencrypted JSON** at `$
 
 Pause stops new reads and never backfills copied content on resume. Turning **Save history to disk** off removes the saved snapshot, retaining current items only until the extension disables. A user-only screen-lock lifecycle may also disable the extension, so session-only items may be lost on lock. Pause itself is saved in GSettings.
 
+**Expire recent items** is off by default. In Privacy & Storage, optionally choose 1 hour, 1 day, 7 days or 30 days since the latest copy. Pins are kept; an old pin may expire immediately when unpinned. Expiration applies to existing history and continues while capture is paused or storage is session-only. It removes expired content from the saved snapshot when writable. While the extension is disabled, overdue history is pruned on its next enable. See [expiration details and limitations](docs/phase-4.md).
+
 Supported sensitive-format markers are checked before requesting text. Optional conservative patterns recognize private-key PEM headers, explicit Authorization Bearer lines, and recognizable GitHub token prefixes. They can miss secrets or skip copied examples; changing the filter affects new captures, not existing history. Pause before copying sensitive material.
 
 Shell memory-cache offers are ignored because Mutter can reoffer text without its original sensitivity marker. This also excludes Shell-generated text and Clipsaic's own restorations. Reliable source-application identity is unavailable. The extension implements no telemetry, deliberate network requests, content logging, or copied-code execution.
@@ -86,18 +88,18 @@ Deletion does not clear the system clipboard or another application's memory. It
 
 ## Verification and removal
 
-**Static checks and the complete Phase 3 suite pass** in a real isolated GNOME Wayland session. Coverage includes the history/UI and preferences suites, restart/recovery, late-read cancellation at pause/disable/locked-mode boundaries, native Firefox and VTE/PTY copy/paste, and two virtual monitors with mixed 1×/2× scaling. A separate pristine-ZIP smoke test passes with no app diagnostic endpoint or runtime exception stacks. See [the verification and performance record](docs/phase-3.md).
+**Static checks and the complete history/UI and expiration suites pass** in a real isolated GNOME Wayland session. Current coverage includes native preferences, restart/recovery, pin protection, exact age boundaries, recopy refresh, expiry during preview/context/search, timer cleanup, and protected-storage behavior. The preceding RC1 also passed Firefox/VTE copy/paste and mixed 1×/2× virtual-display checks. A separate pristine-ZIP smoke test passes with no app diagnostic endpoint or runtime exception stacks. See [the current verification record](docs/phase-4.md) and [earlier performance observations](docs/phase-3.md).
 
 These [light](docs/screenshots/phase-2-light.png) and [dark](docs/screenshots/phase-2-dark.png) screenshots show the actual implementation using synthetic fixtures in the private compositor.
 
 Run the full isolated synthetic-data harness and pristine-package check with:
 
 ```sh
-./scripts/test-integration.sh --phase3
+./scripts/test-integration.sh --phase4
 ./scripts/test-integration.sh --release-smoke
 ```
 
-Physical keyboard and IME behavior, actual screen-lock authentication, installed Ptyxis, physical/fractional-scale displays, high contrast/large text, and a longer memory observation remain on the desktop checklist. The 100-item profile observed a 477 ms median warm open including fade/test overhead and growth in whole-Shell RSS; it does not isolate extension resource cost. See [the scope and remaining checks](docs/phase-3.md#remaining-desktop-pass). No compatibility or performance claim is made for untested setups.
+Physical keyboard and IME behavior, actual screen-lock authentication, installed Ptyxis, physical/fractional-scale displays, high contrast/large text, and a longer memory observation remain on the desktop checklist. The earlier RC1 100-item profile observed a 477 ms median warm open including fade/test overhead and growth in whole-Shell RSS; it does not isolate extension resource cost. See [the scope and remaining checks](docs/phase-3.md#remaining-desktop-pass). No compatibility or performance claim is made for untested setups.
 
 To stop recording before removal, pause or disable the extension. If saved history should also be removed, use **Clear all** first; uninstalling alone leaves user data intact.
 

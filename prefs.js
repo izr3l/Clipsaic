@@ -86,6 +86,50 @@ function spinRow(group, settings, key, title, subtitle, lower, upper, step, bind
     return row;
 }
 
+function expirationRow(group, settings, signals, widgetSignals) {
+    const choices = [
+        {seconds: 0, label: 'Off'},
+        {seconds: 3600, label: 'After 1 hour'},
+        {seconds: 86400, label: 'After 1 day'},
+        {seconds: 604800, label: 'After 7 days'},
+        {seconds: 2592000, label: 'After 30 days'},
+    ];
+    const model = Gtk.StringList.new([]);
+    const row = new Adw.ComboRow({
+        title: 'Expire recent items', use_markup: false, model,
+        subtitle: 'Time since last copy. Pinned items are kept. Applies to existing history; an old item may expire as soon as it is unpinned.',
+    });
+    let syncing = false;
+    const sync = () => {
+        const seconds = settings.get_uint('history-max-age');
+        const selected = choices.findIndex(choice => choice.seconds === seconds);
+        const labels = choices.map(choice => choice.label);
+        if (selected < 0) {
+            const [value, unit] = seconds % 86400 === 0 ? [seconds / 86400, 'day']
+                : seconds % 3600 === 0 ? [seconds / 3600, 'hour']
+                    : seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
+            labels.push(`Custom: ${value} ${unit}${value === 1 ? '' : 's'}`);
+        }
+        syncing = true;
+        try {
+            // Replacing the model can notify selected before its final value.
+            // Those notifications must never overwrite a custom setting.
+            model.splice(0, model.get_n_items(), labels);
+            row.selected = selected < 0 ? choices.length : selected;
+        } finally {
+            syncing = false;
+        }
+    };
+    sync();
+    widgetSignals.push([row, row.connect('notify::selected', () => {
+        if (!syncing && row.selected < choices.length)
+            settings.set_uint('history-max-age', choices[row.selected].seconds);
+    })]);
+    signals.push(settings.connect('changed::history-max-age', sync));
+    group.add(row);
+    return row;
+}
+
 export function captureShortcut(window, settings) {
     const dialog = new Adw.AlertDialog({
         heading: 'Change shortcut',
@@ -131,6 +175,7 @@ export function buildPreferences(window, settings) {
     window.search_enabled = true;
     const bindings = [];
     const signals = [];
+    const widgetSignals = [];
     const controls = {};
 
     const general = new Adw.PreferencesPage({title: 'General', icon_name: 'preferences-system-symbolic'});
@@ -183,12 +228,13 @@ export function buildPreferences(window, settings) {
     shortcuts.add(keyboard);
     window.add(shortcuts);
 
-    const privacy = new Adw.PreferencesPage({title: 'Privacy & Storage', icon_name: 'preferences-system-privacy-symbolic'});
+    const privacy = new Adw.PreferencesPage({name: 'privacy', title: 'Privacy & Storage', icon_name: 'preferences-system-privacy-symbolic'});
     const recording = new Adw.PreferencesGroup({title: 'Local history'});
     controls.persistence = switchRow(recording, settings, 'persist-history', 'Save history to disk',
         'Turning this off removes the saved snapshot. Current items stay in memory until the extension disables.', bindings);
     controls.secrets = switchRow(recording, settings, 'ignore-suspected-secrets', 'Ignore recognizable secret formats',
         'Conservative patterns can miss secrets or skip copied examples. Pause before copying sensitive data.', bindings);
+    controls.expiration = expirationRow(recording, settings, signals, widgetSignals);
     privacy.add(recording);
     const storage = new Adw.PreferencesGroup({title: 'Storage', description: 'History stays on this computer. Local permissions are not encryption.'});
     storage.add(new Adw.ActionRow({title: 'History file',
@@ -199,6 +245,9 @@ export function buildPreferences(window, settings) {
     window.add(privacy);
 
     window.connect('close-request', () => {
+        for (const [object, signal] of widgetSignals)
+            object.disconnect(signal);
+        widgetSignals.length = 0;
         for (const signal of signals)
             settings.disconnect(signal);
         signals.length = 0;

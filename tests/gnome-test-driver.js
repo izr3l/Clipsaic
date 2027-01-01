@@ -38,6 +38,10 @@ const TEST_XML = `<node><interface name="${TEST_INTERFACE}">
 <method name="MoveToMonitor"><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
 <method name="OpenClearAll"/>
 <method name="SnapshotExternal"><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
+<method name="SetExpiration"><arg type="u" direction="in"/></method>
+<method name="SetHistoryLimit"><arg type="u" direction="in"/></method>
+<method name="SeedExpiration"><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
+<method name="SnapshotPreferences"><arg type="b" direction="out"/></method>
 </interface></node>`;
 
 export default class ClipsaicTestDriver extends Clipsaic {
@@ -99,6 +103,15 @@ export default class ClipsaicTestDriver extends Clipsaic {
             },
             PressShortcut: () => this._pressShortcut(),
             SetPaused: value => this._settings.set_boolean('recording-paused', value),
+            SetExpiration: seconds => {
+                if (seconds <= 31536000)
+                    this._settings.set_uint('history-max-age', seconds);
+            },
+            SetHistoryLimit: count => {
+                if (count >= 1 && count <= 1000)
+                    this._settings.set_uint('history-limit', count);
+            },
+            SeedExpiration: index => this._seedExpiration(index),
             SetPersistence: value => this._settings.set_boolean('persist-history', value),
             RestoreFixture: index => this._restoreId(this._fixtureItem(index)?.id),
             PinFixture: index => this._pin(this._fixtureItem(index)?.id, true),
@@ -145,6 +158,11 @@ export default class ClipsaicTestDriver extends Clipsaic {
             OpenClearAll: () => this._panel.confirmClearAll(),
             SnapshotExternalAsync: (params, invocation) => {
                 const window = this._externalWindow(params[0]);
+                this._takeSnapshot(invocation, window?.get_frame_rect());
+            },
+            SnapshotPreferencesAsync: (_params, invocation) => {
+                const window = global.get_window_actors().find(actor =>
+                    actor.meta_window.get_title() === 'Clipsaic — isolated preferences test')?.meta_window;
                 this._takeSnapshot(invocation, window?.get_frame_rect());
             },
         });
@@ -194,6 +212,31 @@ export default class ClipsaicTestDriver extends Clipsaic {
                 return false;
         }
         return true;
+    }
+
+    _seedExpiration(index) {
+        if (![0, 1, 2, 3].includes(index) || this._settings.get_uint('history-max-age') !== 0)
+            return false;
+        this._clearAll();
+        const old = new Date(Date.now() - 7200000).toISOString();
+        const fresh = new Date().toISOString();
+        const record = (fixtureIndex, pinned, timestamp) => ({
+            id: GLib.uuid_string_random(), type: fixtureIndex === 2 ? 'url' : 'text',
+            mimeType: 'text/plain', content: FIXTURES[fixtureIndex].content,
+            createdAt: timestamp, lastCopiedAt: timestamp, pinned,
+        });
+        const cases = [
+            [record(1, true, old), record(2, false, fresh), record(0, false, old)],
+            [record(0, false, old)],
+            [record(0, true, old)],
+            [record(0, false, fresh)],
+        ];
+        const result = this._store.replace(cases[index]);
+        if (result.ok) {
+            this._historyChanged();
+            this._flush();
+        }
+        return result.ok;
     }
 
     _externalWindow(index) {
@@ -264,6 +307,8 @@ export default class ClipsaicTestDriver extends Clipsaic {
                 mapped: this._panel._pauseButton.mapped,
                 timer: Boolean(this._panel._tooltipId)},
             paused: this._monitor.paused,
+            expirationSeconds: this._settings.get_uint('history-max-age'),
+            expiryScheduled: Boolean(this._expiryId),
             pending: this._monitor.pending,
             latestFixtureId: this._lastCapturedFixtureId,
             // VTE Select All includes empty screen rows. Check the complete

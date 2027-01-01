@@ -20,13 +20,17 @@ export default class Clipsaic extends Extension {
         this._settings = this.getSettings();
         this._brandIcon = new Gio.FileIcon({file: this.dir.get_child('icons').get_child('clipsaic-symbolic.svg')});
         this._dirty = false;
+        this._disabling = false;
+        this._expiryId = 0;
         this._storageStatus = 'missing';
         this._lastSaveSucceeded = true;
         this._storageImportFailed = false;
         this._retentionPruned = false;
         try {
             this._store = new HistoryStore({
-                historyLimit: this._settings.get_uint('history-limit'),
+                // Age retention runs before the user's count limit on import.
+                // A formerly pinned old item can precede a fresher recent one.
+                historyLimit: 1000,
                 createId: () => GLib.uuid_string_random(),
             });
             this._persistence = new HistoryPersistence({onError: code => {
@@ -47,6 +51,11 @@ export default class Clipsaic extends Extension {
             } else if (!this._persistence.clear()) {
                 this._lastSaveSucceeded = false;
             }
+            const expired = this._store.expire(this._settings.get_uint('history-max-age'));
+            this._retentionPruned ||= expired.changed;
+            const countBeforeLimit = this._store.counts.total;
+            this._store.setHistoryLimit(this._settings.get_uint('history-limit'));
+            this._retentionPruned ||= this._store.counts.total < countBeforeLimit;
             this._panel = new HistoryOverlay(this._settings, {
                 getItems: () => this._store.snapshot(),
                 restore: id => this._restoreId(id),
@@ -70,8 +79,12 @@ export default class Clipsaic extends Extension {
                 Shell.ActionMode.NORMAL | Shell.ActionMode.POPUP | Shell.ActionMode.OVERVIEW, () => this._toggle());
             this._bindingRegistered = action !== Meta.KeyBindingAction.NONE;
             this._syncIndicator();
-            if (this._retentionPruned)
+            if (this._retentionPruned) {
                 this._historyChanged();
+                this._flush();
+            } else {
+                this._scheduleExpiry(expired.ok ? 0 : 60000);
+            }
             this._updatePanel();
             console.info('Clipsaic enabled');
         } catch {
@@ -81,6 +94,8 @@ export default class Clipsaic extends Extension {
     }
 
     disable() {
+        this._disabling = true;
+        this._cancelExpiry();
         if (this._settingsSignal)
             this._settings.disconnect(this._settingsSignal);
         this._settingsSignal = 0;
@@ -111,6 +126,7 @@ export default class Clipsaic extends Extension {
         });
         if (!policy.allowed)
             return {ok: false, reason: policy.reason};
+        this._expireHistory();
         const outcome = this._store.capture({type: policy.type, content});
         if (outcome.ok) {
             if (outcome.changed)
@@ -120,6 +136,7 @@ export default class Clipsaic extends Extension {
     }
 
     _historyChanged() {
+        const expired = this._store.expire(this._settings.get_uint('history-max-age'));
         this._dirty = true;
         this._panel?.historyChanged();
         if (this._settings.get_boolean('persist-history') && !this._saveId) {
@@ -129,12 +146,61 @@ export default class Clipsaic extends Extension {
                 return GLib.SOURCE_REMOVE;
             });
         }
+        this._scheduleExpiry(expired.ok ? 0 : 60000);
         this._updatePanel();
     }
 
+    _cancelExpiry() {
+        if (this._expiryId)
+            GLib.Source.remove(this._expiryId);
+        this._expiryId = 0;
+    }
+
+    _scheduleExpiry(retryDelay = 0) {
+        this._cancelExpiry();
+        if (this._disabling || !this._store || !this._settings)
+            return;
+        const deadline = this._store.nextExpirationAt(this._settings.get_uint('history-max-age'));
+        if (deadline === null)
+            return;
+        const now = Date.now();
+        // One timer only, with a one-minute ceiling to notice wall-clock
+        // changes and suspension. No work is scheduled when expiry is off or
+        // only pinned items remain. Failed clocks retry without a tight loop.
+        const delay = Number.isFinite(now)
+            ? Math.max(1, retryDelay, Math.min(60000, Math.ceil(deadline - now))) : 60000;
+        this._expiryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this._expiryId = 0;
+            const result = this._expireHistory();
+            if (!result.changed)
+                this._scheduleExpiry(result.ok ? 0 : 60000);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _expireHistory() {
+        if (this._disabling || !this._store || !this._settings)
+            return {ok: true, changed: false, dropped: 0};
+        const result = this._store.expire(this._settings.get_uint('history-max-age'));
+        if (result.changed) {
+            this._historyChanged();
+            this._flush();
+        }
+        return result;
+    }
+
     _flush() {
-        if (!this._dirty || !this._store || !this._persistence ||
+        if (!this._store || !this._persistence ||
             !this._settings?.get_boolean('persist-history'))
+            return;
+        const expired = this._store.expire(this._settings.get_uint('history-max-age'));
+        if (expired.changed) {
+            this._dirty = true;
+            this._panel?.historyChanged();
+            if (!this._disabling)
+                this._scheduleExpiry();
+        }
+        if (!this._dirty)
             return;
         if (this._storageImportFailed) {
             this._lastSaveSucceeded = false;
@@ -149,9 +215,13 @@ export default class Clipsaic extends Extension {
     }
 
     _settingChanged(key) {
-        if (key === 'recording-paused')
+        if (key === 'history-max-age') {
+            const result = this._expireHistory();
+            this._scheduleExpiry(result.ok ? 0 : 60000);
+        } else if (key === 'recording-paused')
             this._monitor.setPaused(this._settings.get_boolean(key));
         else if (key === 'history-limit') {
+            this._store.expire(this._settings.get_uint('history-max-age'));
             this._store.setHistoryLimit(this._settings.get_uint(key));
             this._historyChanged();
         } else if (key === 'persist-history') {
@@ -209,7 +279,8 @@ export default class Clipsaic extends Extension {
     }
 
     _pin(id, pinned) {
-        const result = pinned ? this._store.pin(id) : this._store.unpin(id);
+        this._expireHistory();
+        const result = pinned ? this._store.pin(id) : this._store.unpin(id, this._settings.get_uint('history-max-age'));
         if (result.changed)
             this._historyChanged();
         if (!result.ok && result.reason === 'pin-limit')
@@ -234,6 +305,7 @@ export default class Clipsaic extends Extension {
     }
 
     _clearAll() {
+        this._cancelExpiry();
         this._store.clearAll();
         if (this._saveId)
             GLib.Source.remove(this._saveId);
@@ -249,6 +321,7 @@ export default class Clipsaic extends Extension {
     }
 
     _restoreId(id) {
+        this._expireHistory();
         const item = this._store.snapshot().find(entry => entry.id === id);
         if (!item || Main.sessionMode.isLocked)
             return false;
@@ -263,8 +336,10 @@ export default class Clipsaic extends Extension {
     }
 
     _toggle() {
-        if (!Main.sessionMode.isLocked)
+        if (!Main.sessionMode.isLocked) {
+            this._expireHistory();
             this._panel.toggle();
+        }
     }
 
     _updatePanel() {
